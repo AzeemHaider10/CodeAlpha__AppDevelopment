@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Random Quote Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .quote-font {
+            font-family: 'Playfair Display', serif;
+        }
+        .fade-in {
+            animation: fadeIn 0.6s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .slide-up {
+            animation: slideUp 0.5s ease-out;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .bg-gradient-animate {
+            background-size: 400% 400%;
+            animation: gradientShift 15s ease infinite;
+        }
+        @keyframes gradientShift {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        .quote-card {
+            backdrop-filter: blur(10px);
+        }
+        .copy-tooltip {
+            position: absolute;
+            top: -30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1f2937;
+            color: white;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 12px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+        .copy-tooltip.show {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-100 via-indigo-50 to-purple-100 bg-gradient-animate flex items-center justify-center p-4">
+
+    <!-- Main Container -->
+    <div class="w-full max-w-2xl mx-auto">
+        
+        <!-- Header -->
+        <div class="text-center mb-8 fade-in">
+            <div class="inline-flex items-center justify-center w-12 h-12 bg-indigo-600 rounded-2xl mb-4 shadow-lg shadow-indigo-200">
+                <i class="fas fa-quote-left text-white text-xl"></i>
+            </div>
+            <h1 class="text-3xl font-bold text-gray-800 tracking-tight">Daily Inspiration</h1>
+            <p class="text-gray-500 mt-1 text-sm">Discover wisdom from great minds</p>
+        </div>
+
+        <!-- Quote Card -->
+        <div class="quote-card bg-white/80 rounded-3xl shadow-2xl shadow-indigo-100/50 p-8 sm:p-12 relative overflow-hidden border border-white/50 slide-up">
+            
+            <!-- Decorative Quote Mark -->
+            <div class="absolute top-4 left-6 text-8xl text-indigo-100 font-serif leading-none select-none">"</div>
+            
+            <!-- Quote Content -->
+            <div id="quote-container" class="relative z-10 text-center py-4">
+                <blockquote id="quote-text" class="quote-font text-2xl sm:text-3xl text-gray-800 leading-relaxed italic mb-6 fade-in">
+                    "The only way to do great work is to love what you do."
+                </blockquote>
+                
+                <div id="quote-author-container" class="flex items-center justify-center gap-3 fade-in">
+                    <div class="w-10 h-10 bg-indigo-100 rounded-full flex items-center justify-center">
+                        <i class="fas fa-user text-indigo-600 text-sm"></i>
+                    </div>
+                    <div class="text-left">
+                        <p id="quote-author" class="text-gray-900 font-semibold text-lg">Steve Jobs</p>
+                        <p class="text-gray-400 text-xs">Author</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Divider -->
+            <div class="w-16 h-1 bg-indigo-200 rounded-full mx-auto my-8"></div>
+
+            <!-- Actions -->
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
+                
+                <!-- New Quote Button -->
+                <button onclick="app.generateQuote()" class="group relative px-8 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl transition-all duration-300 shadow-lg shadow-indigo-200 hover:shadow-indigo-300 hover:-translate-y-0.5 flex items-center gap-2">
+                    <i class="fas fa-sync-alt group-hover:rotate-180 transition-transform duration-500"></i>
+                    New Quote
+                </button>
+
+                <!-- Secondary Actions -->
+                <div class="flex items-center gap-2">
+                    <!-- Copy Button -->
+                    <div class="relative">
+                        <button onclick="app.copyQuote()" class="p-3 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all duration-200 border border-gray-200 hover:border-indigo-200" title="Copy to clipboard">
+                            <i class="fas fa-copy"></i>
+                        </button>
+                        <span id="copy-tooltip" class="copy-tooltip">Copied!</span>
+                    </div>
+
+                    <!-- Tweet Button -->
+                    <a id="tweet-btn" href="#" target="_blank" class="p-3 text-gray-500 hover:text-blue-500 hover:bg-blue-50 rounded-xl transition-all duration-200 border border-gray-200 hover:border-blue-200" title="Share on Twitter">
+                        <i class="fab fa-twitter"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Category Tags -->
+        <div class="mt-6 flex flex-wrap justify-center gap-2 fade-in">
+            <button onclick="app.filterByCategory('all')" class="category-btn px-4 py-1.5 bg-indigo-600 text-white text-sm font-medium rounded-full transition-all hover:shadow-md" data-category="all">All</button>
+            <button onclick="app.filterByCategory('motivation')" class="category-btn px-4 py-1.5 bg-white text-gray-600 text-sm font-medium rounded-full border border-gray-200 hover:border-indigo-300 hover:text-indigo-600 transition-all" data-category="motivation">Motivation</button>
+            <button onclick="app.filterByCategory('wisdom')" class="category-btn px-4 py-1.5 bg-white text-gray-600 text-sm font-medium rounded-full border border-gray-200 hover:border-indigo-300 hover:text-indigo-600 transition-all" data-category="wisdom">Wisdom</button>
+            <button onclick="app.filterByCategory('life')" class="category-btn px-4 py-1.5 bg-white text-gray-600 text-sm font-medium rounded-full border border-gray-200 hover:border-indigo-300 hover:text-indigo-600 transition-all" data-category="life">Life</button>
+            <button onclick="app.filterByCategory('success')" class="category-btn px-4 py-1.5 bg-white text-gray-600 text-sm font-medium rounded-full border border-gray-200 hover:border-indigo-300 hover:text-indigo-600 transition-all" data-category="success">Success</button>
+        </div>
+
+        <!-- Footer -->
+        <footer class="mt-10 text-center">
+            <p class="text-sm text-gray-400">
+                Development by <span class="font-medium text-gray-600">Azeem Haider</span> — 
+                <a href="https://azeemhaider02.netlify.app" target="_blank" rel="noopener noreferrer" class="text-indigo-500 hover:text-indigo-700 hover:underline transition-colors font-medium">
+                    Visit Portfolio <i class="fas fa-external-link-alt text-xs ml-1"></i>
+                </a>
+            </p>
+        </footer>
+
+    </div>
+
+    <script>
+        class QuoteGenerator {
+            constructor() {
+                this.quotes = [
+                    { text: "The only way to do great work is to love what you do.", author: "Steve Jobs", category: "motivation" },
+                    { text: "Life is what happens when you're busy making other plans.", author: "John Lennon", category: "life" },
+                    { text: "The future belongs to those who believe in the beauty of their dreams.", author: "Eleanor Roosevelt", category: "motivation" },
+                    { text: "It is during our darkest moments that we must focus to see the light.", author: "Aristotle", category: "wisdom" },
+                    { text: "Do not go where the path may lead, go instead where there is no path and leave a trail.", author: "Ralph Waldo Emerson", category: "success" },
+                    { text: "In the end, it's not the years in your life that count. It's the life in your years.", author: "Abraham Lincoln", category: "life" },
+                    { text: "The only impossible journey is the one you never begin.", author: "Tony Robbins", category: "motivation" },
+                    { text: "Success is not final, failure is not fatal: it is the courage to continue that counts.", author: "Winston Churchill", category: "success" },
+                    { text: "Believe you can and you're halfway there.", author: "Theodore Roosevelt", category: "motivation" },
+                    { text: "The best time to plant a tree was 20 years ago. The second best time is now.", author: "Chinese Proverb", category: "wisdom" },
+                    { text: "Your time is limited, so don't waste it living someone else's life.", author: "Steve Jobs", category: "life" },
+                    { text: "The way to get started is to quit talking and begin doing.", author: "Walt Disney", category: "success" },
+                    { text: "If life were predictable it would cease to be life, and be without flavor.", author: "Eleanor Roosevelt", category: "life" },
+                    { text: "Everything you've ever wanted is on the other side of fear.", author: "George Addair", category: "motivation" },
+                    { text: "It does not matter how slowly you go as long as you do not stop.", author: "Confucius", category: "wisdom" },
+                    { text: "Hardships often prepare ordinary people for an extraordinary destiny.", author: "C.S. Lewis", category: "wisdom" },
+                    { text: "Dream big and dare to fail.", author: "Norman Vaughan", category: "success" },
+                    { text: "What you get by achieving your goals is not as important as what you become by achieving your goals.", author: "Zig Ziglar", category: "success" },
+                    { text: "Happiness is not something ready made. It comes from your own actions.", author: "Dalai Lama", category: "life" },
+                    { text: "The mind is everything. What you think you become.", author: "Buddha", category: "wisdom" },
+                    { text: "An unexamined life is not worth living.", author: "Socrates", category: "wisdom" },
+                    { text: "Turn your wounds into wisdom.", author: "Oprah Winfrey", category: "wisdom" },
+                    { text: "The only limit to our realization of tomorrow will be our doubts of today.", author: "Franklin D. Roosevelt", category: "motivation" },
+                    { text: "Do what you can, with what you have, where you are.", author: "Theodore Roosevelt", category: "success" },
+                    { text: "Start where you are. Use what you have. Do what you can.", author: "Arthur Ashe", category: "motivation" }
+                ];
+                
+                this.currentCategory = 'all';
+                this.currentQuote = null;
+                this.init();
+            }
+
+            init() {
+                this.generateQuote();
+            }
+
+            getFilteredQuotes() {
+                if (this.currentCategory === 'all') return this.quotes;
+                return this.quotes.filter(q => q.category === this.currentCategory);
+            }
+
+            generateQuote() {
+                const filtered = this.getFilteredQuotes();
+                let newQuote;
+                
+                // Try to get a different quote than current
+                if (filtered.length > 1 && this.currentQuote) {
+                    do {
+                        newQuote = filtered[Math.floor(Math.random() * filtered.length)];
+                    } while (newQuote.text === this.currentQuote.text);
+                } else {
+                    newQuote = filtered[Math.floor(Math.random() * filtered.length)];
+                }
+
+                this.currentQuote = newQuote;
+                this.renderQuote(newQuote);
+            }
+
+            renderQuote(quote) {
+                const textEl = document.getElementById('quote-text');
+                const authorEl = document.getElementById('quote-author');
+                const container = document.getElementById('quote-container');
+
+                // Animate out
+                container.style.opacity = '0';
+                container.style.transform = 'translateY(10px)';
+                container.style.transition = 'all 0.3s ease';
+
+                setTimeout(() => {
+                    textEl.textContent = `"${quote.text}"`;
+                    authorEl.textContent = quote.author;
+                    this.updateTweetLink(quote);
+                    
+                    // Animate in
+                    container.style.opacity = '1';
+                    container.style.transform = 'translateY(0)';
+                }, 300);
+            }
+
+            updateTweetLink(quote) {
+                const tweetText = encodeURIComponent(`"${quote.text}" — ${quote.author}`);
+                const tweetUrl = `https://twitter.com/intent/tweet?text=${tweetText}`;
+                document.getElementById('tweet-btn').href = tweetUrl;
+            }
+
+            copyQuote() {
+                if (!this.currentQuote) return;
+                
+                const text = `"${this.currentQuote.text}" — ${this.currentQuote.author}`;
+                navigator.clipboard.writeText(text).then(() => {
+                    const tooltip = document.getElementById('copy-tooltip');
+                    tooltip.classList.add('show');
+                    setTimeout(() => tooltip.classList.remove('show'), 2000);
+                });
+            }
+
+            filterByCategory(category) {
+                this.currentCategory = category;
+                
+                // Update button styles
+                document.querySelectorAll('.category-btn').forEach(btn => {
+                    if (btn.dataset.category === category) {
+                        btn.className = 'category-btn px-4 py-1.5 bg-indigo-600 text-white text-sm font-medium rounded-full transition-all hover:shadow-md';
+                    } else {
+                        btn.className = 'category-btn px-4 py-1.5 bg-white text-gray-600 text-sm font-medium rounded-full border border-gray-200 hover:border-indigo-300 hover:text-indigo-600 transition-all';
+                    }
+                });
+
+                this.generateQuote();
+            }
+        }
+
+        const app = new QuoteGenerator();
+    </script>
+</body>
+</html>

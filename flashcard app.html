@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flashcard Study App</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+
+        /* 3D Flip Card Styles */
+        .perspective-1000 {
+            perspective: 1000px;
+        }
+        
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+        }
+        
+        .card-flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+        
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        
+        .card-front {
+            background-color: white;
+            color: #1f2937;
+        }
+        
+        .card-back {
+            background-color: #4f46e5; /* Indigo 600 */
+            color: white;
+            transform: rotateY(180deg);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c7c7c7; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a0a0a0; 
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-gray-800">
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm z-10">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white font-bold text-lg">
+                    <i class="fas fa-layer-group"></i>
+                </div>
+                <h1 class="text-xl font-bold text-gray-900 tracking-tight">FlashStudy</h1>
+            </div>
+            <div class="flex items-center gap-3">
+                <button onclick="app.resetToDefault()" class="text-sm text-gray-500 hover:text-indigo-600 transition-colors">
+                    Reset Deck
+                </button>
+                <button onclick="app.toggleView('editor')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm flex items-center gap-2">
+                    <i class="fas fa-edit"></i> Manage Cards
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 overflow-hidden relative">
+        
+        <!-- VIEW: Study Mode -->
+        <div id="study-view" class="absolute inset-0 flex flex-col items-center justify-center p-4 transition-opacity duration-300">
+            
+            <!-- Progress Bar -->
+            <div class="w-full max-w-md mb-6">
+                <div class="flex justify-between text-sm font-medium text-gray-500 mb-2">
+                    <span>Card <span id="current-card-num">1</span> of <span id="total-cards-num">0</span></span>
+                    <span id="progress-percent">0%</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-2">
+                    <div id="progress-bar" class="bg-indigo-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Flashcard Container -->
+            <div class="w-full max-w-md h-80 perspective-1000 cursor-pointer group" onclick="app.flipCard()">
+                <div id="flashcard-inner" class="card-inner shadow-xl rounded-2xl">
+                    
+                    <!-- Front -->
+                    <div class="card-front p-8 border border-gray-100">
+                        <span class="absolute top-4 left-4 text-xs font-bold text-gray-400 uppercase tracking-wider">Question</span>
+                        <p id="card-question" class="text-2xl font-semibold text-gray-800 leading-relaxed">
+                            Click "Add Card" to get started!
+                        </p>
+                        <div class="absolute bottom-4 text-gray-400 text-sm">
+                            <i class="fas fa-hand-pointer mr-1"></i> Click to flip
+                        </div>
+                    </div>
+
+                    <!-- Back -->
+                    <div class="card-back p-8 border border-indigo-500">
+                        <span class="absolute top-4 left-4 text-xs font-bold text-indigo-200 uppercase tracking-wider">Answer</span>
+                        <p id="card-answer" class="text-xl font-medium leading-relaxed">
+                            The answer will appear here.
+                        </p>
+                        <div class="absolute bottom-4 text-indigo-200 text-sm">
+                            <i class="fas fa-undo mr-1"></i> Click to flip back
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="mt-8 flex items-center gap-4 w-full max-w-md justify-between">
+                <button onclick="app.prevCard()" class="p-3 rounded-full bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-indigo-600 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed" id="btn-prev">
+                    <i class="fas fa-chevron-left text-xl"></i>
+                </button>
+
+                <button onclick="app.flipCard()" class="flex-1 py-3 px-6 bg-white border border-gray-200 text-gray-700 font-semibold rounded-xl hover:bg-gray-50 hover:border-indigo-300 transition-all shadow-sm flex items-center justify-center gap-2">
+                    <i class="fas fa-eye text-indigo-500"></i> Show Answer
+                </button>
+
+                <button onclick="app.nextCard()" class="p-3 rounded-full bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-indigo-600 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed" id="btn-next">
+                    <i class="fas fa-chevron-right text-xl"></i>
+                </button>
+            </div>
+            
+            <!-- Keyboard Hint -->
+            <div class="mt-6 text-xs text-gray-400 flex gap-4">
+                <span><kbd class="px-2 py-1 bg-gray-100 rounded border border-gray-300">Space</kbd> Flip</span>
+                <span><kbd class="px-2 py-1 bg-gray-100 rounded border border-gray-300">←</kbd> Prev</span>
+                <span><kbd class="px-2 py-1 bg-gray-100 rounded border border-gray-300">→</kbd> Next</span>
+            </div>
+
+        </div>
+
+        <!-- VIEW: Editor Mode -->
+        <div id="editor-view" class="absolute inset-0 bg-gray-50 hidden flex-col h-full overflow-hidden">
+            <div class="max-w-4xl mx-auto w-full h-full flex flex-col p-4 sm:p-6">
+                
+                <div class="flex justify-between items-center mb-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-gray-900">Manage Flashcards</h2>
+                        <p class="text-gray-500 text-sm">Add, edit, or remove cards from your deck.</p>
+                    </div>
+                    <button onclick="app.toggleView('study')" class="text-gray-500 hover:text-gray-800 font-medium flex items-center gap-2">
+                        <i class="fas fa-arrow-left"></i> Back to Study
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full overflow-hidden">
+                    
+                    <!-- Add/Edit Form -->
+                    <div class="lg:col-span-1 bg-white p-6 rounded-xl shadow-sm border border-gray-200 flex flex-col h-fit">
+                        <h3 class="text-lg font-semibold mb-4" id="form-title">Add New Card</h3>
+                        <input type="hidden" id="edit-id">
+                        
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Question</label>
+                            <textarea id="input-question" rows="3" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-none text-sm" placeholder="Enter the question..."></textarea>
+                        </div>
+
+                        <div class="mb-6">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Answer</label>
+                            <textarea id="input-answer" rows="4" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-none text-sm" placeholder="Enter the answer..."></textarea>
+                        </div>
+
+                        <div class="flex gap-2 mt-auto">
+                            <button onclick="app.saveCard()" class="flex-1 bg-indigo-600 text-white py-2 rounded-lg font-medium hover:bg-indigo-700 transition-colors shadow-sm">
+                                <i class="fas fa-save mr-2"></i> Save Card
+                            </button>
+                            <button onclick="app.cancelEdit()" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors">
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Card List -->
+                    <div class="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-full overflow-hidden">
+                        <div class="p-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+                            <span class="font-medium text-gray-700">Your Cards (<span id="list-count">0</span>)</span>
+                            <div class="relative">
+                                <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-sm"></i>
+                                <input type="text" id="search-input" oninput="app.renderList()" placeholder="Search cards..." class="pl-9 pr-3 py-1.5 border border-gray-300 rounded-md text-sm focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 w-48">
+                            </div>
+                        </div>
+                        <div id="cards-list" class="overflow-y-auto p-4 space-y-3 flex-1">
+                            <!-- List items injected here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-gray-200 py-3 z-10">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+            <p class="text-sm text-gray-500">
+                Development by <span class="font-medium text-gray-700">Azeem Haider</span> — 
+                <a href="https://azeemhaider02.netlify.app" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:text-indigo-800 hover:underline transition-colors font-medium">
+                    Visit Portfolio <i class="fas fa-external-link-alt text-xs ml-1"></i>
+                </a>
+            </p>
+        </div>
+    </footer>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-16 right-5 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <div class="bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg flex items-center gap-3">
+            <i class="fas fa-check-circle text-green-400"></i>
+            <span id="toast-message">Operation successful</span>
+        </div>
+    </div>
+
+    <script>
+        class FlashcardApp {
+            constructor() {
+                this.cards = [];
+                this.currentIndex = 0;
+                this.isFlipped = false;
+                
+                // Default initial data
+                this.defaultCards = [
+                    { id: 1, question: "What is the capital of France?", answer: "Paris" },
+                    { id: 2, question: "What does HTML stand for?", answer: "HyperText Markup Language" },
+                    { id: 3, question: "Solve for x: 2x + 5 = 15", answer: "x = 5" },
+                    { id: 4, question: "Who painted the Mona Lisa?", answer: "Leonardo da Vinci" },
+                    { id: 5, question: "What is the chemical symbol for Gold?", answer: "Au" }
+                ];
+
+                this.init();
+            }
+
+            init() {
+                // Load from localStorage or use defaults
+                const saved = localStorage.getItem('flashcards_data');
+                if (saved) {
+                    try {
+                        this.cards = JSON.parse(saved);
+                    } catch(e) {
+                        this.cards = [...this.defaultCards];
+                    }
+                } else {
+                    this.cards = [...this.defaultCards];
+                }
+
+                this.renderCard();
+                this.renderList();
+                this.setupKeyboard();
+            }
+
+            // --- Data Management ---
+
+            saveToStorage() {
+                localStorage.setItem('flashcards_data', JSON.stringify(this.cards));
+                this.renderList();
+                this.renderCard();
+            }
+
+            resetToDefault() {
+                if(confirm("Are you sure you want to reset to the default deck? This will delete all your custom cards.")) {
+                    this.cards = JSON.parse(JSON.stringify(this.defaultCards)); // Deep copy
+                    this.currentIndex = 0;
+                    this.isFlipped = false;
+                    this.saveToStorage();
+                    this.showToast("Deck reset to default");
+                }
+            }
+
+            // --- View Logic ---
+
+            toggleView(viewName) {
+                const studyView = document.getElementById('study-view');
+                const editorView = document.getElementById('editor-view');
+                
+                if (viewName === 'editor') {
+                    studyView.classList.add('hidden');
+                    studyView.classList.remove('flex');
+                    editorView.classList.remove('hidden');
+                    editorView.classList.add('flex');
+                    this.renderList();
+                } else {
+                    editorView.classList.add('hidden');
+                    editorView.classList.remove('flex');
+                    studyView.classList.remove('hidden');
+                    studyView.classList.add('flex');
+                    // Reset flip state when returning to study
+                    this.isFlipped = false;
+                    this.updateFlipState();
+                    this.renderCard();
+                }
+            }
+
+            // --- Study Mode Logic ---
+
+            renderCard() {
+                const questionEl = document.getElementById('card-question');
+                const answerEl = document.getElementById('card-answer');
+                const currentNumEl = document.getElementById('current-card-num');
+                const totalNumEl = document.getElementById('total-cards-num');
+                const progressBar = document.getElementById('progress-bar');
+                const progressPercent = document.getElementById('progress-percent');
+                const prevBtn = document.getElementById('btn-prev');
+                const nextBtn = document.getElementById('btn-next');
+
+                if (this.cards.length === 0) {
+                    questionEl.textContent = "No cards available";
+                    answerEl.textContent = "Go to 'Manage Cards' to add some!";
+                    currentNumEl.textContent = 0;
+                    totalNumEl.textContent = 0;
+                    progressBar.style.width = '0%';
+                    progressPercent.textContent = '0%';
+                    prevBtn.disabled = true;
+                    nextBtn.disabled = true;
+                    return;
+                }
+
+                // Ensure index is valid
+                if (this.currentIndex >= this.cards.length) this.currentIndex = 0;
+
+                const card = this.cards[this.currentIndex];
+                
+                // Update content
+                questionEl.textContent = card.question;
+                answerEl.textContent = card.answer;
+                
+                // Update stats
+                currentNumEl.textContent = this.currentIndex + 1;
+                totalNumEl.textContent = this.cards.length;
+                
+                const percent = Math.round(((this.currentIndex + 1) / this.cards.length) * 100);
+                progressBar.style.width = `${percent}%`;
+                progressPercent.textContent = `${percent}%`;
+
+                // Update buttons
+                prevBtn.disabled = this.currentIndex === 0;
+                nextBtn.disabled = this.currentIndex === this.cards.length - 1;
+                
+                // Reset flip visual if needed (but keep state logic separate if we want persistent flip? No, usually reset on nav)
+                // We handle flip state in navigation methods
+            }
+
+            flipCard() {
+                if (this.cards.length === 0) return;
+                this.isFlipped = !this.isFlipped;
+                this.updateFlipState();
+            }
+
+            updateFlipState() {
+                const cardInner = document.getElementById('flashcard-inner');
+                if (this.isFlipped) {
+                    cardInner.parentElement.classList.add('card-flipped');
+                } else {
+                    cardInner.parentElement.classList.remove('card-flipped');
+                }
+            }
+
+            nextCard() {
+                if (this.currentIndex < this.cards.length - 1) {
+                    this.currentIndex++;
+                    this.isFlipped = false;
+                    this.updateFlipState();
+                    this.animateCardChange();
+                    setTimeout(() => this.renderCard(), 150); // Wait for half of animation
+                }
+            }
+
+            prevCard() {
+                if (this.currentIndex > 0) {
+                    this.currentIndex--;
+                    this.isFlipped = false;
+                    this.updateFlipState();
+                    this.animateCardChange();
+                    setTimeout(() => this.renderCard(), 150);
+                }
+            }
+
+            animateCardChange() {
+                const card = document.querySelector('.perspective-1000');
+                card.style.opacity = '0';
+                card.style.transform = 'scale(0.95)';
+                setTimeout(() => {
+                    card.style.transition = 'all 0.2s ease-out';
+                    card.style.opacity = '1';
+                    card.style.transform = 'scale(1)';
+                }, 150);
+            }
+
+            // --- Editor Logic ---
+
+            renderList() {
+                const listContainer = document.getElementById('cards-list');
+                const searchTerm = document.getElementById('search-input').value.toLowerCase();
+                
+                listContainer.innerHTML = '';
+                
+                const filteredCards = this.cards.filter(c => 
+                    c.question.toLowerCase().includes(searchTerm) || 
+                    c.answer.toLowerCase().includes(searchTerm)
+                );
+
+                document.getElementById('list-count').textContent = filteredCards.length;
+
+                if (filteredCards.length === 0) {
+                    listContainer.innerHTML = `
+                        <div class="text-center py-10 text-gray-400">
+                            <i class="fas fa-inbox text-4xl mb-3"></i>
+                            <p>No cards found.</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                filteredCards.forEach(card => {
+                    const item = document.createElement('div');
+                    item.className = 'bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow flex flex-col sm:flex-row sm:items-center justify-between gap-4 fade-in';
+                    item.innerHTML = `
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-semibold text-gray-900 truncate">${card.question}</p>
+                            <p class="text-xs text-gray-500 mt-1 truncate">${card.answer}</p>
+                        </div>
+                        <div class="flex items-center gap-2 self-end sm:self-center">
+                            <button onclick="app.loadEdit(${card.id})" class="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Edit">
+                                <i class="fas fa-pen"></i>
+                            </button>
+                            <button onclick="app.deleteCard(${card.id})" class="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    `;
+                    listContainer.appendChild(item);
+                });
+            }
+
+            saveCard() {
+                const questionInput = document.getElementById('input-question');
+                const answerInput = document.getElementById('input-answer');
+                const editIdInput = document.getElementById('edit-id');
+                
+                const question = questionInput.value.trim();
+                const answer = answerInput.value.trim();
+
+                if (!question || !answer) {
+                    this.showToast("Please fill in both fields", true);
+                    return;
+                }
+
+                const editId = parseInt(editIdInput.value);
+
+                if (editId) {
+                    // Update existing
+                    const index = this.cards.findIndex(c => c.id === editId);
+                    if (index !== -1) {
+                        this.cards[index] = { ...this.cards[index], question, answer };
+                        this.showToast("Card updated successfully");
+                    }
+                } else {
+                    // Add new
+                    const newId = this.cards.length > 0 ? Math.max(...this.cards.map(c => c.id)) + 1 : 1;
+                    this.cards.push({ id: newId, question, answer });
+                    this.showToast("New card added");
+                }
+
+                this.saveToStorage();
+                this.cancelEdit();
+            }
+
+            loadEdit(id) {
+                const card = this.cards.find(c => c.id === id);
+                if (!card) return;
+
+                document.getElementById('input-question').value = card.question;
+                document.getElementById('input-answer').value = card.answer;
+                document.getElementById('edit-id').value = card.id;
+                document.getElementById('form-title').textContent = "Edit Card";
+                
+                // Highlight form
+                const formContainer = document.querySelector('.lg\\:col-span-1');
+                formContainer.classList.add('ring-2', 'ring-indigo-200');
+                setTimeout(() => formContainer.classList.remove('ring-2', 'ring-indigo-200'), 500);
+            }
+
+            deleteCard(id) {
+                if(confirm("Delete this card?")) {
+                    this.cards = this.cards.filter(c => c.id !== id);
+                    // Adjust index if needed
+                    if (this.currentIndex >= this.cards.length && this.currentIndex > 0) {
+                        this.currentIndex--;
+                    }
+                    this.saveToStorage();
+                    this.showToast("Card deleted");
+                }
+            }
+
+            cancelEdit() {
+                document.getElementById('input-question').value = '';
+                document.getElementById('input-answer').value = '';
+                document.getElementById('edit-id').value = '';
+                document.getElementById('form-title').textContent = "Add New Card";
+            }
+
+            // --- Utilities ---
+
+            setupKeyboard() {
+                document.addEventListener('keydown', (e) => {
+                    // Only act if study view is visible
+                    if (document.getElementById('study-view').classList.contains('hidden')) return;
+
+                    if (e.code === 'Space') {
+                        e.preventDefault(); // Prevent scrolling
+                        this.flipCard();
+                    } else if (e.code === 'ArrowRight') {
+                        this.nextCard();
+                    } else if (e.code === 'ArrowLeft') {
+                        this.prevCard();
+                    }
+                });
+            }
+
+            showToast(msg, isError = false) {
+                const toast = document.getElementById('toast');
+                const msgEl = document.getElementById('toast-message');
+                const icon = toast.querySelector('i');
+
+                msgEl.textContent = msg;
+                if (isError) {
+                    icon.className = 'fas fa-exclamation-circle text-red-400';
+                } else {
+                    icon.className = 'fas fa-check-circle text-green-400';
+                }
+
+                toast.classList.remove('translate-y-20', 'opacity-0');
+                
+                setTimeout(() => {
+                    toast.classList.add('translate-y-20', 'opacity-0');
+                }, 3000);
+            }
+        }
+
+        // Initialize App
+        const app = new FlashcardApp();
+    </script>
+</body>
+</html>

@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VisionTrack - Object Detection & Tracking</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #0f172a; }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .detection-box {
+            position: absolute;
+            border: 2px solid;
+            border-radius: 4px;
+            pointer-events: none;
+            transition: all 0.1s ease;
+        }
+        .detection-label {
+            position: absolute;
+            top: -24px;
+            left: 0;
+            padding: 2px 8px;
+            border-radius: 4px 4px 0 0;
+            font-size: 11px;
+            font-weight: 600;
+            color: white;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+        .detection-confidence {
+            position: absolute;
+            bottom: -18px;
+            right: 0;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 500;
+            color: white;
+            pointer-events: none;
+        }
+        .tracking-id {
+            position: absolute;
+            top: -24px;
+            right: 0;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            color: white;
+            pointer-events: none;
+        }
+        .video-container {
+            position: relative;
+            display: inline-block;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        #video-element, #canvas-overlay {
+            display: block;
+            border-radius: 12px;
+        }
+        #canvas-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .log-entry {
+            animation: slideIn 0.3s ease;
+        }
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-10px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        .object-card {
+            transition: all 0.2s ease;
+        }
+        .object-card:hover {
+            transform: translateX(4px);
+        }
+        .scan-line {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #10b981, transparent);
+            animation: scan 2s linear infinite;
+            pointer-events: none;
+        }
+        @keyframes scan {
+            0% { top: 0; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+    </style>
+</head>
+<body class="min-h-screen text-white">
+
+    <!-- Header -->
+    <header class="border-b border-slate-700/50 bg-slate-900/80 backdrop-blur-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                    <i class="fas fa-eye text-white text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-white tracking-tight">VisionTrack</h1>
+                    <p class="text-xs text-slate-400">Real-time Object Detection</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="flex items-center gap-2 bg-slate-800 rounded-lg px-3 py-1.5 border border-slate-700">
+                    <span id="status-dot" class="status-dot bg-red-500"></span>
+                    <span id="status-text" class="text-xs font-medium text-slate-300">Model Loading...</span>
+                </div>
+                <button onclick="app.toggleCamera()" id="camera-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                    <i class="fas fa-video"></i>
+                    <span id="camera-btn-text">Start Camera</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Main Video Feed -->
+            <div class="lg:col-span-2 space-y-4">
+                <div class="glass-panel rounded-2xl p-4">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Live Feed</h2>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs text-slate-500">FPS:</span>
+                            <span id="fps-counter" class="text-xs font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">0</span>
+                        </div>
+                    </div>
+                    
+                    <div class="video-container w-full aspect-video bg-black relative" id="video-wrapper">
+                        <video id="video-element" class="w-full h-full object-cover" autoplay playsinline muted></video>
+                        <canvas id="canvas-overlay"></canvas>
+                        <div class="scan-line" id="scan-line" style="display: none;"></div>
+                        
+                        <!-- Placeholder when no camera -->
+                        <div id="camera-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-500">
+                            <i class="fas fa-camera text-5xl mb-4 opacity-30"></i>
+                            <p class="text-sm">Camera is off</p>
+                            <p class="text-xs mt-1 opacity-60">Click "Start Camera" to begin detection</p>
+                        </div>
+                    </div>
+
+                    <!-- Controls -->
+                    <div class="mt-4 flex flex-wrap items-center gap-3">
+                        <div class="flex items-center gap-2">
+                            <label class="text-xs text-slate-400">Confidence:</label>
+                            <input type="range" id="confidence-slider" min="0.1" max="0.9" step="0.05" value="0.5" class="w-32 accent-emerald-500">
+                            <span id="confidence-value" class="text-xs font-mono text-emerald-400 w-10">0.50</span>
+                        </div>
+                        <div class="flex items-center gap-2 ml-auto">
+                            <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                                <input type="checkbox" id="show-labels" checked class="accent-emerald-500">
+                                Labels
+                            </label>
+                            <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                                <input type="checkbox" id="show-tracking" checked class="accent-emerald-500">
+                                Tracking IDs
+                            </label>
+                            <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                                <input type="checkbox" id="show-confidence" checked class="accent-emerald-500">
+                                Confidence
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Detection Log -->
+                <div class="glass-panel rounded-2xl p-4">
+                    <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Detection Log</h2>
+                    <div id="detection-log" class="space-y-2 max-h-48 overflow-y-auto custom-scrollbar">
+                        <p class="text-xs text-slate-500 text-center py-4">No detections yet...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sidebar Stats -->
+            <div class="space-y-4">
+                <!-- Stats Cards -->
+                <div class="glass-panel rounded-2xl p-4">
+                    <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-4">Live Stats</h2>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-slate-800/50 rounded-xl p-3 border border-slate-700/50">
+                            <p class="text-xs text-slate-400 mb-1">Objects Detected</p>
+                            <p class="text-2xl font-bold text-white stat-number" id="stat-objects">0</p>
+                        </div>
+                        <div class="bg-slate-800/50 rounded-xl p-3 border border-slate-700/50">
+                            <p class="text-xs text-slate-400 mb-1">Active Tracks</p>
+                            <p class="text-2xl font-bold text-emerald-400 stat-number" id="stat-tracks">0</p>
+                        </div>
+                        <div class="bg-slate-800/50 rounded-xl p-3 border border-slate-700/50">
+                            <p class="text-xs text-slate-400 mb-1">Avg Confidence</p>
+                            <p class="text-2xl font-bold text-blue-400 stat-number" id="stat-confidence">0%</p>
+                        </div>
+                        <div class="bg-slate-800/50 rounded-xl p-3 border border-slate-700/50">
+                            <p class="text-xs text-slate-400 mb-1">Frame Count</p>
+                            <p class="text-2xl font-bold text-purple-400 stat-number" id="stat-frames">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Detected Objects List -->
+                <div class="glass-panel rounded-2xl p-4">
+                    <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Detected Objects</h2>
+                    <div id="objects-list" class="space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+                        <p class="text-xs text-slate-500 text-center py-4">No objects detected</p>
+                    </div>
+                </div>
+
+                <!-- Model Info -->
+                <div class="glass-panel rounded-2xl p-4">
+                    <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Model Info</h2>
+                    <div class="space-y-2 text-xs text-slate-400">
+                        <div class="flex justify-between">
+                            <span>Model:</span>
+                            <span class="text-white font-medium">COCO-SSD</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Backend:</span>
+                            <span class="text-white font-medium" id="tf-backend">Loading...</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Classes:</span>
+                            <span class="text-white font-medium">90</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Input Size:</span>
+                            <span class="text-white font-medium">300x300</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-700/50 mt-8 py-4">
+        <div class="max-w-7xl mx-auto px-6 text-center">
+            <p class="text-sm text-slate-500">
+                Development by <span class="font-medium text-slate-300">Azeem Haider</span> — 
+                <a href="https://azeemhaider02.netlify.app" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:text-emerald-300 hover:underline transition-colors font-medium">
+                    Visit Portfolio <i class="fas fa-external-link-alt text-xs ml-1"></i>
+                </a>
+            </p>
+        </div>
+    </footer>
+
+    <script>
+        class ObjectDetectionApp {
+            constructor() {
+                this.model = null;
+                this.video = null;
+                this.canvas = null;
+                this.ctx = null;
+                this.isRunning = false;
+                this.stream = null;
+                this.animationId = null;
+                
+                // Tracking system
+                this.tracks = new Map(); // id -> {bbox, class, frames, color}
+                this.nextTrackId = 1;
+                this.trackTimeout = 15; // frames before track is lost
+                this.iouThreshold = 0.5; // intersection over union threshold
+                
+                // Stats
+                this.frameCount = 0;
+                this.lastTime = 0;
+                this.fps = 0;
+                this.detectionHistory = [];
+                
+                // Settings
+                this.confidenceThreshold = 0.5;
+                this.showLabels = true;
+                this.showTracking = true;
+                this.showConfidence = true;
+                
+                // Colors for classes
+                this.classColors = {};
+                this.colorPalette = [
+                    '#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6',
+                    '#ec4899', '#06b6d4', '#f97316', '#84cc16', '#6366f1'
+                ];
+                
+                this.init();
+            }
+
+            async init() {
+                this.video = document.getElementById('video-element');
+                this.canvas = document.getElementById('canvas-overlay');
+                this.ctx = this.canvas.getContext('2d');
+                
+                // Setup controls
+                this.setupControls();
+                
+                // Load model
+                await this.loadModel();
+            }
+
+            setupControls() {
+                // Confidence slider
+                const slider = document.getElementById('confidence-slider');
+                const valueDisplay = document.getElementById('confidence-value');
+                slider.addEventListener('input', (e) => {
+                    this.confidenceThreshold = parseFloat(e.target.value);
+                    valueDisplay.textContent = this.confidenceThreshold.toFixed(2);
+                });
+
+                // Checkboxes
+                document.getElementById('show-labels').addEventListener('change', (e) => {
+                    this.showLabels = e.target.checked;
+                });
+                document.getElementById('show-tracking').addEventListener('change', (e) => {
+                    this.showTracking = e.target.checked;
+                });
+                document.getElementById('show-confidence').addEventListener('change', (e) => {
+                    this.showConfidence = e.target.checked;
+                });
+            }
+
+            async loadModel() {
+                this.updateStatus('loading', 'Loading Model...');
+                
+                try {
+                    // Set backend
+                    await tf.setBackend('webgl');
+                    document.getElementById('tf-backend').textContent = 'WebGL';
+                    
+                    // Load COCO-SSD model
+                    this.model = await cocoSsd.load();
+                    
+                    this.updateStatus('ready', 'Model Ready');
+                    document.getElementById('camera-btn').disabled = false;
+                    
+                } catch (error) {
+                    console.error('Model loading failed:', error);
+                    this.updateStatus('error', 'Model Failed');
+                    document.getElementById('tf-backend').textContent = 'Error';
+                }
+            }
+
+            updateStatus(state, text) {
+                const dot = document.getElementById('status-dot');
+                const statusText = document.getElementById('status-text');
+                
+                statusText.textContent = text;
+                dot.className = 'status-dot';
+                
+                switch(state) {
+                    case 'loading':
+                        dot.classList.add('bg-yellow-500');
+                        break;
+                    case 'ready':
+                        dot.classList.add('bg-emerald-500');
+                        break;
+                    case 'active':
+                        dot.classList.add('bg-green-500');
+                        break;
+                    case 'error':
+                        dot.classList.add('bg-red-500');
+                        break;
+                    default:
+                        dot.classList.add('bg-slate-500');
+                }
+            }
+
+            async toggleCamera() {
+                if (this.isRunning) {
+                    this.stopCamera();
+                } else {
+                    await this.startCamera();
+                }
+            }
+
+            async startCamera() {
+                try {
+                    this.stream = await navigator.mediaDevices.getUserMedia({
+                        video: { 
+                            facingMode: 'environment',
+                            width: { ideal: 1280 },
+                            height: { ideal: 720 }
+                        }
+                    });
+                    
+                    this.video.srcObject = this.stream;
+                    
+                    await new Promise((resolve) => {
+                        this.video.onloadedmetadata = () => {
+                            resolve();
+                        };
+                    });
+                    
+                    await this.video.play();
+                    
+                    // Setup canvas size
+                    this.canvas.width = this.video.videoWidth;
+                    this.canvas.height = this.video.videoHeight;
+                    
+                    this.isRunning = true;
+                    document.getElementById('camera-placeholder').style.display = 'none';
+                    document.getElementById('scan-line').style.display = 'block';
+                    document.getElementById('camera-btn-text').textContent = 'Stop Camera';
+                    document.getElementById('camera-btn').classList.replace('bg-emerald-600', 'bg-red-600');
+                    document.getElementById('camera-btn').classList.replace('hover:bg-emerald-500', 'hover:bg-red-500');
+                    this.updateStatus('active', 'Detecting...');
+                    
+                    this.detectFrame();
+                    
+                } catch (error) {
+                    console.error('Camera error:', error);
+                    alert('Could not access camera. Please allow camera permissions.');
+                }
+            }
+
+            stopCamera() {
+                this.isRunning = false;
+                
+                if (this.animationId) {
+                    cancelAnimationFrame(this.animationId);
+                }
+                
+                if (this.stream) {
+                    this.stream.getTracks().forEach(track => track.stop());
+                    this.stream = null;
+                }
+                
+                this.video.srcObject = null;
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                document.getElementById('camera-placeholder').style.display = 'flex';
+                document.getElementById('scan-line').style.display = 'none';
+                document.getElementById('camera-btn-text').textContent = 'Start Camera';
+                document.getElementById('camera-btn').classList.replace('bg-red-600', 'bg-emerald-600');
+                document.getElementById('camera-btn').classList.replace('hover:bg-red-500', 'hover:bg-emerald-500');
+                this.updateStatus('ready', 'Model Ready');
+                
+                // Clear stats
+                this.tracks.clear();
+                this.nextTrackId = 1;
+                this.updateStats();
+                this.updateObjectsList();
+            }
+
+            async detectFrame() {
+                if (!this.isRunning) return;
+                
+                const now = performance.now();
+                this.frameCount++;
+                
+                // Calculate FPS
+                if (this.lastTime) {
+                    const delta = now - this.lastTime;
+                    this.fps = Math.round(1000 / delta);
+                }
+                this.lastTime = now;
+                
+                document.getElementById('fps-counter').textContent = this.fps;
+                document.getElementById('stat-frames').textContent = this.frameCount;
+                
+                // Detect objects
+                try {
+                    const predictions = await this.model.detect(this.video);
+                    this.processDetections(predictions);
+                    this.drawDetections(predictions);
+                } catch (error) {
+                    console.error('Detection error:', error);
+                }
+                
+                this.animationId = requestAnimationFrame(() => this.detectFrame());
+            }
+
+            processDetections(predictions) {
+                // Filter by confidence
+                const filtered = predictions.filter(p => p.score >= this.confidenceThreshold);
+                
+                // Update tracks using simple IoU tracking
+                const currentTrackIds = new Set();
+                
+                filtered.forEach(prediction => {
+                    const matchedTrack = this.findMatchingTrack(prediction.bbox);
+                    
+                    if (matchedTrack) {
+                        // Update existing track
+                        matchedTrack.bbox = prediction.bbox;
+                        matchedTrack.class = prediction.class;
+                        matchedTrack.score = prediction.score;
+                        matchedTrack.frames = 0; // Reset timeout
+                        currentTrackIds.add(matchedTrack.id);
+                    } else {
+                        // Create new track
+                        const newTrack = {
+                            id: this.nextTrackId++,
+                            bbox: prediction.bbox,
+                            class: prediction.class,
+                            score: prediction.score,
+                            frames: 0,
+                            color: this.getColorForClass(prediction.class),
+                            firstSeen: new Date()
+                        };
+                        this.tracks.set(newTrack.id, newTrack);
+                        currentTrackIds.add(newTrack.id);
+                        
+                        // Log detection
+                        this.logDetection(newTrack);
+                    }
+                });
+                
+                // Increment frame count for all tracks and remove old ones
+                for (const [id, track] of this.tracks) {
+                    if (!currentTrackIds.has(id)) {
+                        track.frames++;
+                        if (track.frames > this.trackTimeout) {
+                            this.tracks.delete(id);
+                        }
+                    }
+                }
+                
+                this.updateStats();
+                this.updateObjectsList();
+            }
+
+            findMatchingTrack(bbox) {
+                let bestMatch = null;
+                let bestIoU = 0;
+                
+                for (const track of this.tracks.values()) {
+                    const iou = this.calculateIoU(track.bbox, bbox);
+                    if (iou > this.iouThreshold && iou > bestIoU) {
+                        bestIoU = iou;
+                        bestMatch = track;
+                    }
+                }
+                
+                return bestMatch;
+            }
+
+            calculateIoU(bbox1, bbox2) {
+                // bbox format: [x, y, width, height]
+                const [x1, y1, w1, h1] = bbox1;
+                const [x2, y2, w2, h2] = bbox2;
+                
+                const xLeft = Math.max(x1, x2);
+                const yTop = Math.max(y1, y2);
+                const xRight = Math.min(x1 + w1, x2 + w2);
+                const yBottom = Math.min(y1 + h1, y2 + h2);
+                
+                if (xRight < xLeft || yBottom < yTop) return 0;
+                
+                const intersectionArea = (xRight - xLeft) * (yBottom - yTop);
+                const bbox1Area = w1 * h1;
+                const bbox2Area = w2 * h2;
+                
+                return intersectionArea / (bbox1Area + bbox2Area - intersectionArea);
+            }
+
+            getColorForClass(className) {
+                if (!this.classColors[className]) {
+                    const index = Object.keys(this.classColors).length % this.colorPalette.length;
+                    this.classColors[className] = this.colorPalette[index];
+                }
+                return this.classColors[className];
+            }
+
+            drawDetections(predictions) {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                const filtered = predictions.filter(p => p.score >= this.confidenceThreshold);
+                
+                filtered.forEach(prediction => {
+                    const [x, y, width, height] = prediction.bbox;
+                    const track = Array.from(this.tracks.values()).find(t => 
+                        t.class === prediction.class && 
+                        Math.abs(t.bbox[0] - x) < 10 && 
+                        Math.abs(t.bbox[1] - y) < 10
+                    );
+                    
+                    const color = track ? track.color : this.getColorForClass(prediction.class);
+                    const trackId = track ? track.id : '?';
+                    
+                    // Draw bounding box
+                    this.ctx.strokeStyle = color;
+                    this.ctx.lineWidth = 3;
+                    this.ctx.strokeRect(x, y, width, height);
+                    
+                    // Draw filled background for label area
+                    const labelHeight = 24;
+                    this.ctx.fillStyle = color;
+                    this.ctx.fillRect(x, y - labelHeight, width, labelHeight);
+                    
+                    // Draw label text
+                    if (this.showLabels) {
+                        this.ctx.fillStyle = 'white';
+                        this.ctx.font = 'bold 13px Inter, sans-serif';
+                        this.ctx.textBaseline = 'middle';
+                        const labelText = prediction.class;
+                        this.ctx.fillText(labelText, x + 6, y - labelHeight / 2);
+                    }
+                    
+                    // Draw tracking ID
+                    if (this.showTracking && track) {
+                        this.ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                        this.ctx.fillRect(x + width - 30, y - labelHeight, 30, labelHeight);
+                        this.ctx.fillStyle = '#fff';
+                        this.ctx.font = 'bold 11px Inter, sans-serif';
+                        this.ctx.textAlign = 'center';
+                        this.ctx.fillText(`#${trackId}`, x + width - 15, y - labelHeight / 2);
+                        this.ctx.textAlign = 'left';
+                    }
+                    
+                    // Draw confidence
+                    if (this.showConfidence) {
+                        const confText = `${Math.round(prediction.score * 100)}%`;
+                        this.ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                        this.ctx.fillRect(x, y + height, 40, 18);
+                        this.ctx.fillStyle = '#fff';
+                        this.ctx.font = '10px Inter, sans-serif';
+                        this.ctx.fillText(confText, x + 6, y + height + 12);
+                    }
+                });
+            }
+
+            logDetection(track) {
+                const time = new Date().toLocaleTimeString();
+                const entry = {
+                    time,
+                    class: track.class,
+                    confidence: track.score,
+                    id: track.id
+                };
+                
+                this.detectionHistory.unshift(entry);
+                if (this.detectionHistory.length > 50) this.detectionHistory.pop();
+                
+                this.renderLog();
+            }
+
+            renderLog() {
+                const container = document.getElementById('detection-log');
+                
+                if (this.detectionHistory.length === 0) {
+                    container.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">No detections yet...</p>';
+                    return;
+                }
+                
+                container.innerHTML = '';
+                this.detectionHistory.slice(0, 20).forEach(entry => {
+                    const div = document.createElement('div');
+                    div.className = 'log-entry flex items-center gap-3 p-2 rounded-lg bg-slate-800/50 border border-slate-700/30';
+                    div.innerHTML = `
+                        <span class="text-xs font-mono text-slate-500 w-16">${entry.time}</span>
+                        <span class="text-xs font-medium text-emerald-400 w-6">#${entry.id}</span>
+                        <span class="text-sm font-medium text-white flex-1 capitalize">${entry.class}</span>
+                        <span class="text-xs text-slate-400">${Math.round(entry.confidence * 100)}%</span>
+                    `;
+                    container.appendChild(div);
+                });
+            }
+
+            updateStats() {
+                const activeTracks = Array.from(this.tracks.values()).filter(t => t.frames === 0);
+                const totalDetections = activeTracks.length;
+                
+                let avgConfidence = 0;
+                if (activeTracks.length > 0) {
+                    avgConfidence = activeTracks.reduce((sum, t) => sum + t.score, 0) / activeTracks.length;
+                }
+                
+                document.getElementById('stat-objects').textContent = totalDetections;
+                document.getElementById('stat-tracks').textContent = this.tracks.size;
+                document.getElementById('stat-confidence').textContent = `${Math.round(avgConfidence * 100)}%`;
+            }
+
+            updateObjectsList() {
+                const container = document.getElementById('objects-list');
+                const activeTracks = Array.from(this.tracks.values()).filter(t => t.frames === 0);
+                
+                if (activeTracks.length === 0) {
+                    container.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">No objects detected</p>';
+                    return;
+                }
+                
+                // Group by class
+                const grouped = {};
+                activeTracks.forEach(track => {
+                    if (!grouped[track.class]) grouped[track.class] = [];
+                    grouped[track.class].push(track);
+                });
+                
+                container.innerHTML = '';
+                Object.entries(grouped).forEach(([className, tracks]) => {
+                    const color = tracks[0].color;
+                    const div = document.createElement('div');
+                    div.className = 'object-card flex items-center gap-3 p-3 rounded-xl bg-slate-800/50 border border-slate-700/30 cursor-pointer';
+                    div.innerHTML = `
+                        <div class="w-2 h-10 rounded-full" style="background-color: ${color}"></div>
+                        <div class="flex-1">
+                            <p class="text-sm font-medium text-white capitalize">${className}</p>
+                            <p class="text-xs text-slate-400">${tracks.length} instance${tracks.length > 1 ? 's' : ''}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-slate-500">IDs</p>
+                            <p class="text-xs font-mono text-emerald-400">${tracks.map(t => '#' + t.id).join(', ')}</p>
+                        </div>
+                    `;
+                    container.appendChild(div);
+                });
+            }
+        }
+
+        const app = new ObjectDetectionApp();
+    </script>
+</body>
+</html>
